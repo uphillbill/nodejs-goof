@@ -46,7 +46,22 @@ app.use(session({
 }))
 app.use(bodyParser.json());
 app.use(bodyParser.urlencoded({ extended: false }));
-app.use(fileUpload());
+const MAX_IMPORT_BYTES = 1024 * 1024;
+const parseImport = fileUpload({
+  // This version buffers truncated files. Keep one extra byte to detect overflow.
+  limits: { fileSize: MAX_IMPORT_BYTES + 1, files: 1, fields: 0 }
+});
+
+function checkImportSize(req, res, next) {
+  const file = req.files && req.files.importFile;
+  if (!file || !Buffer.isBuffer(file.data)) {
+    return res.status(400).send('Expected an importFile upload.');
+  }
+  if (file.data.length > MAX_IMPORT_BYTES) {
+    return res.status(413).send('Import files must be 1 MiB or smaller.');
+  }
+  next();
+}
 
 // Routes
 app.use(routes.current_user);
@@ -61,7 +76,7 @@ app.post('/create', routes.create);
 app.get('/destroy/:id', routes.destroy);
 app.get('/edit/:id', routes.edit);
 app.post('/update/:id', routes.update);
-app.post('/import', routes.import);
+app.post('/import', parseImport, checkImportSize, routes.import);
 app.get('/about_new', routes.about_new);
 app.get('/chat', routes.chat.get);
 app.put('/chat', routes.chat.add);
