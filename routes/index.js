@@ -43,20 +43,37 @@ exports.loginHandler = function (req, res, next) {
     if (err) return next(err);
     if (users.length === 0) return res.status(401).send();
 
-    return adminLoginSuccess(redirectPage, req.session, username, res);
+    return adminLoginSuccess(req, res, next, username, redirectPage);
   });
 };
 
-function adminLoginSuccess(redirectPage, session, username, res) {
-  session.loggedIn = 1
+function adminLoginSuccess(req, res, next, username, redirectPage) {
+  req.session.regenerate(function (err) {
+    if (err) return next(err);
 
-  // Log the login action for audit
-  console.log(`User logged in: ${username}`)
+    req.session.loggedIn = 1;
+    req.session.save(function (err) {
+      if (err) {
+        // Discard the session so the response cannot save it again.
+        return req.session.destroy(function () {
+          return next(err);
+        });
+      }
 
-  if (redirectPage) {
-      return res.redirect(redirectPage)
-  } else {
-      return res.redirect('/admin')
+      console.log(`User logged in: ${username}`);
+      return res.redirect(loginRedirect(redirectPage));
+    });
+  });
+}
+
+function loginRedirect(redirectPage) {
+  switch (redirectPage) {
+    case '/':
+      return '/';
+    case '/account_details':
+      return '/account_details';
+    default:
+      return '/admin';
   }
 }
 
@@ -64,7 +81,7 @@ exports.login = function (req, res, next) {
   return res.render('admin', {
     title: 'Admin Access',
     granted: false,
-    redirectPage: req.query.redirectPage
+    redirectPage: loginRedirect(req.query.redirectPage)
   });
 };
 
