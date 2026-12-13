@@ -1,46 +1,37 @@
-var typeorm = require("typeorm");
-var EntitySchema = typeorm.EntitySchema;
+const { createConnection, EntitySchema } = require('typeorm');
+const Users = require('./entity/Users');
 
-const Users = require("./entity/Users")
+async function initializeUsers() {
+  const { MYSQL_HOST, MYSQL_USER, MYSQL_PASSWORD } = process.env;
+  if (!MYSQL_USER || !MYSQL_PASSWORD) {
+    console.warn('Set MYSQL_USER and MYSQL_PASSWORD to enable /users.');
+    return null;
+  }
 
-typeorm.createConnection({
-  name: "mysql",
-  type: "mysql",
-  host: "localhost",
-  port: 3306,
-  username: "root",
-  password: "root",
-  database: "acme",
-  synchronize: true,
-  "logging": true,
-  entities: [
-    new EntitySchema(Users)
-  ]
-}).then(() => {
+  const connection = await createConnection({
+    name: 'mysql',
+    type: 'mysql',
+    host: MYSQL_HOST || 'localhost',
+    port: 3306,
+    username: MYSQL_USER,
+    password: MYSQL_PASSWORD,
+    database: 'acme',
+    synchronize: true,
+    logging: false,
+    entities: [new EntitySchema(Users)],
+  });
 
-  const dbConnection = typeorm.getConnection('mysql')
+  const repo = connection.getRepository('Users');
+  if (await repo.count() === 0) {
+    await repo.insert([
+      { name: 'Liran', address: 'IL', role: 'user' },
+      { name: 'Simon', address: 'UK', role: 'admin' },
+    ]);
+  }
+  return repo;
+}
 
-  const repo = dbConnection.getRepository("Users")
-  return repo
-}).then((repo) => {
-
-
-  console.log('Seeding 2 users to MySQL users table: Liran (role: user), Simon (role: admin')
-  const inserts = [
-    repo.insert({
-      name: "Liran",
-      address: "IL",
-      role: "user"
-    }),
-    repo.insert({
-      name: "Simon",
-      address: "UK",
-      role: "admin"
-    })
-  ];
-
-  return Promise.all(inserts)
-}).catch((err) => {
-  console.error('failed connecting and seeding users to the MySQL database')
-  console.error(err)
-})
+module.exports = initializeUsers().catch(() => {
+  console.error('Could not initialize the MySQL users database.');
+  return null;
+});

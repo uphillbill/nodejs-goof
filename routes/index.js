@@ -2,6 +2,8 @@ var utils = require('../utils');
 var mongoose = require('mongoose');
 var Todo = mongoose.model('Todo');
 var User = mongoose.model('User');
+const { adminReady } = require('../mongoose-db');
+const { ADMIN_USERNAME, verifyPassword } = require('../service/adminService');
 // TODO:
 var hms = require('humanize-ms');
 var ms = require('ms');
@@ -33,18 +35,23 @@ exports.index = function (req, res, next) {
     });
 };
 
-exports.loginHandler = function (req, res, next) {
+exports.loginHandler = async function (req, res, next) {
   const { username, password, redirectPage } = req.body || {};
   if (typeof username !== 'string' || typeof password !== 'string' || !validator.isEmail(username)) {
     return res.status(401).send();
   }
 
-  User.find({ username, password }, function (err, users) {
-    if (err) return next(err);
-    if (users.length === 0) return res.status(401).send();
+  try {
+    if (!await adminReady) return res.sendStatus(503);
+    const user = await User.findOne({ username }).select('+passwordHash').exec();
+    if (!user || !await verifyPassword(password, user.passwordHash)) {
+      return res.status(401).send();
+    }
 
     return adminLoginSuccess(req, res, next, username, redirectPage);
-  });
+  } catch (err) {
+    return next(err);
+  }
 };
 
 function adminLoginSuccess(req, res, next, username, redirectPage) {
@@ -52,6 +59,7 @@ function adminLoginSuccess(req, res, next, username, redirectPage) {
     if (err) return next(err);
 
     req.session.loggedIn = 1;
+    req.session.isAdmin = username === ADMIN_USERNAME;
     req.session.save(function (err) {
       if (err) {
         // Discard the session so the response cannot save it again.
@@ -306,27 +314,20 @@ exports.about_new = function (req, res, next) {
     });
 };
 
-// Prototype Pollution
-
-///////////////////////////////////////////////////////////////////////////////
-// In order of simplicity we are not using any database. But you can write the
-// same logic using MongoDB.
 const users = [
-  // You know password for the user.
-  { name: 'user', password: 'pwd' },
-  // You don't know password for the admin.
-  { name: 'admin', password: Math.random().toString(32), canDelete: true },
-];
+  { name: 'user', password: process.env.CHAT_USER_PASSWORD, canDelete: false },
+  { name: 'admin', password: process.env.CHAT_ADMIN_PASSWORD, canDelete: true },
+].filter(user => user.password);
 
 let messages = [];
 let lastId = 1;
 
 function findUser(auth) {
+  if (typeof auth.password !== 'string' || !auth.password) return;
   return users.find((u) =>
     u.name === auth.name &&
     u.password === auth.password);
 }
-///////////////////////////////////////////////////////////////////////////////
 
 exports.chat = {
   get(req, res) {

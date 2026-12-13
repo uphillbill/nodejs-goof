@@ -11,6 +11,15 @@ This vulnerable app includes the following capabilities to experiment with:
 * [Runtime alerts](#runtime-alerts) for detecting an invocation of vulnerable functions in open source dependencies
 
 ## Running
+
+Set these environment variables before starting the app to enable the corresponding demo features.
+
+| Feature | Configuration |
+| --- | --- |
+| Admin login | Set `ADMIN_PASSWORD` to a private password. Each startup with this variable creates or updates `admin@snyk.io` with a salted scrypt hash and removes the old plaintext field. Without it, only previously hashed accounts can sign in. |
+| User records | Set `MYSQL_USER` and `MYSQL_PASSWORD` for an application account on the `acme` database. `MYSQL_HOST` defaults to `localhost`. Both `/users` endpoints require the admin session. New records receive the `user` role. |
+| Chat | Set `CHAT_USER_PASSWORD` for `user` and `CHAT_ADMIN_PASSWORD` for `admin`. Each account is disabled when its password is missing or empty. |
+
 ```bash
 mongod &
 
@@ -29,6 +38,9 @@ docker run --rm -p 27017:27017 mongo:3
 ```
 
 ## Running with docker-compose
+
+Set `MYSQL_PASSWORD` and a separate `MYSQL_ROOT_PASSWORD` before running Compose. The application account defaults to `goof`. For an existing MySQL volume, supply credentials for an account that already has access to `acme`.
+
 ```bash
 docker-compose up --build
 docker-compose down
@@ -85,7 +97,7 @@ The form is completely functional. The way it works is, it receives the profile 
 You'd think that what's the worst that can happen because we use a validation to confirm the expected input, however the validation doesn't take into account a new field that can be added to the object, such as `layout`, which when passed to a template language, could lead to Local File Inclusion (Path Traversal) vulnerabilities. Here is a proof-of-concept showing it:
 
 ```sh
-curl -X 'POST' --cookie c.txt --cookie-jar c.txt -H 'Content-Type: application/json' --data-binary '{"username": "admin@snyk.io", "password": "SuperSecretPassword"}' 'http://localhost:3001/login'
+printf '%s' "$ADMIN_PASSWORD" | curl --cookie-jar c.txt --data-urlencode 'username=admin@snyk.io' --data-urlencode 'password@-' 'http://localhost:3001/login'
 ```
 
 ```sh
@@ -107,21 +119,7 @@ curl -X 'POST' -H 'Content-Type: application/json' --data-binary "{\"email\": \"
 
 #### NoSQL injection
 
-A POST request to `/login` will allow for authentication and signing-in to the system as an administrator user.
-The `loginHandler` controller in `routes/index.js` looks up the user's email and password in MongoDB. It requires both credentials to be strings before calling `User.find()`. Earlier revisions passed structured password values to MongoDB, where they could change the meaning of the query. The demo still stores passwords in plaintext.
-
-
-We can send a request with an incorrect password to see that we get a failed attempt
-```sh
-echo '{"username":"admin@snyk.io", "password":"WrongPassword"}' | http --json $GOOF_HOST/login -v
-```
-
-And another request, as denoted with the following JSON request to sign-in as the admin user works as expected:
-```sh
-echo '{"username":"admin@snyk.io", "password":"SuperSecretPassword"}' | http --json $GOOF_HOST/login -v
-```
-
-The route returns HTTP 401 for malformed credentials before querying MongoDB.
+The `loginHandler` controller requires a valid email and a string password. It queries MongoDB by username alone and verifies the password against the stored scrypt hash. Malformed credentials and incorrect passwords return HTTP 401.
 
 #### Open redirect
 
