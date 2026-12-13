@@ -8,7 +8,6 @@ var ms = require('ms');
 var streamBuffers = require('stream-buffers');
 var readline = require('readline');
 var moment = require('moment');
-var exec = require('child_process').exec;
 var validator = require('validator');
 
 // zip-slip
@@ -35,20 +34,17 @@ exports.index = function (req, res, next) {
 };
 
 exports.loginHandler = function (req, res, next) {
-  if (validator.isEmail(req.body.username)) {
-    User.find({ username: req.body.username, password: req.body.password }, function (err, users) {
-      if (users.length > 0) {
-        const redirectPage = req.body.redirectPage
-        const session = req.session
-        const username = req.body.username
-        return adminLoginSuccess(redirectPage, session, username, res)
-      } else {
-        return res.status(401).send()
-      }
-    });
-  } else {
-    return res.status(401).send()
+  const { username, password, redirectPage } = req.body || {};
+  if (typeof username !== 'string' || typeof password !== 'string' || !validator.isEmail(username)) {
+    return res.status(401).send();
   }
+
+  User.find({ username, password }, function (err, users) {
+    if (err) return next(err);
+    if (users.length === 0) return res.status(401).send();
+
+    return adminLoginSuccess(redirectPage, req.session, username, res);
+  });
 };
 
 function adminLoginSuccess(redirectPage, session, username, res) {
@@ -150,22 +146,10 @@ function parse(todo) {
 }
 
 exports.create = function (req, res, next) {
-  // console.log('req.body: ' + JSON.stringify(req.body));
-
   var item = req.body.content;
-  var imgRegex = /\!\[alt text\]\((http.*)\s\".*/;
-  if (typeof (item) == 'string' && item.match(imgRegex)) {
-    var url = item.match(imgRegex)[1];
-    console.log('found img: ' + url);
-
-    exec('identify ' + url, function (err, stdout, stderr) {
-      console.log(err);
-      if (err !== null) {
-        console.log('Error (' + err + '):' + stderr);
-      }
-    });
-
-  } else {
+  var imgRegex = /!\[alt text\]\(http.*\s"/;
+  // Preserve image Markdown as entered, including titles that contain " in ".
+  if (typeof item !== 'string' || !imgRegex.test(item)) {
     item = parse(item);
   }
 
