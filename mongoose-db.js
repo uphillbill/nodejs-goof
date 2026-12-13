@@ -1,6 +1,7 @@
 var mongoose = require('mongoose');
 var cfenv = require("cfenv");
 var Schema = mongoose.Schema;
+const { ADMIN_USERNAME, hashPassword } = require('./service/adminService');
 
 var Todo = new Schema({
   content: Buffer,
@@ -9,12 +10,10 @@ var Todo = new Schema({
 
 mongoose.model('Todo', Todo);
 
-var User = new Schema({
-  username: String,
-  password: String,
-});
-
-mongoose.model('User', User);
+const User = mongoose.model('User', new Schema({
+  username: { type: String, required: true, unique: true },
+  passwordHash: { type: String, required: true, select: false },
+}));
 
 // CloudFoundry env vars
 var mongoCFUri = cfenv.getAppEnv().getServiceURL('goof-mongo');
@@ -41,18 +40,20 @@ if (mongoCFUri) {
 
 mongoose.connect(mongoUri);
 
-User = mongoose.model('User');
-User.find({ username: 'admin@snyk.io' }).exec(function (err, users) {
-  if (err) {
-    console.error('Error looking up demo admin user');
-    return;
-  }
-  if (users.length === 0) {
-    console.log('no admin');
-    new User({ username: 'admin@snyk.io', password: 'SuperSecretPassword' }).save(function (err, user, count) {
-      if (err) {
-        console.log('error saving admin user');
-      }
-    });
-  }
+async function configureAdmin() {
+  if (!process.env.ADMIN_PASSWORD) return true;
+
+  const passwordHash = await hashPassword(process.env.ADMIN_PASSWORD);
+  // Remove the legacy plaintext field in the same write that sets the new hash.
+  await User.update(
+    { username: ADMIN_USERNAME },
+    { $set: { passwordHash }, $unset: { password: 1 } },
+    { upsert: true, strict: false }
+  ).exec();
+  return true;
+}
+
+exports.adminReady = configureAdmin().catch(() => {
+  console.error('Could not initialize the admin account.');
+  return false;
 });
